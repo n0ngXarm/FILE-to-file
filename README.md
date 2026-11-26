@@ -22,11 +22,16 @@
 <a name="ภาษาไทย"></a>
 ## ภาษาไทย
 
-**FILE-to-file** ออกแบบมาเพื่อให้ผู้ใช้งาน Linux สามารถแปลงไฟล์ทุกชนิดได้ง่ายเพียงแค่ **"คลิกขวาแล้วสั่งแปลงไฟล์ได้ทันที"** ในโปรแกรมจัดการไฟล์ (Nautilus) โดยทำงานแบบ **Offline 100%** บนเครื่องของคุณ ไม่มีการอัปโหลดไฟล์ส่วนตัวขึ้น Cloud ปลอดภัย รวดเร็ว และรองรับชื่อไฟล์ภาษาไทย
+**FILE-to-file** ออกแบบมาเพื่อให้ผู้ใช้งาน Linux สามารถแปลงไฟล์หลายประเภทได้ง่ายเพียงแค่ **"คลิกขวาแล้วสั่งแปลงไฟล์ได้ทันที"** ในโปรแกรมจัดการไฟล์ (Nautilus) โดยทำงานแบบ **Offline 100%** บนเครื่องของคุณ ไม่มีการอัปโหลดไฟล์ส่วนตัวขึ้น Cloud ปลอดภัย รวดเร็ว และรองรับชื่อไฟล์ภาษาไทย
 
 ### ฟังก์ชันเด่น
+
+เมนูออโต้ตรวจความพร้อมของตัวแปลงและไฟล์ที่เลือกก่อนแสดงเป้าหมาย รูปแบบที่ยังไม่พร้อมจะถูกซ่อนพร้อมแจ้งชื่อไว้ เช่น PDF→Word/EPUB เมื่อยังไม่มี backend, แยกเสียงจากวิดีโอไม่มีเสียง, ICO จากภาพเล็กกว่า 16×16, รวม GIF จากภาพขนาดต่างกัน และ APNG จาก GIF ภาพเดียว
+
+รูปภาพตรวจการเข้ารหัสตัวอย่างขนาดเล็กตามชนิดสี/ขนาดจริง ส่วนเสียงและวิดีโอตรวจแทร็ก decoder, encoder, container และ filters ที่มีใน runtime ปัจจุบัน สมุดงานหลายชีตจะเสนอ CSV เมื่อเปิดหน้าต่างเลือกชีตได้เท่านั้น หากไม่มีเป้าหมายที่พร้อมใช้ ระบบจะแจ้งเหตุผลแทนการเลือกฟอร์แมตให้เอง ภาพเคลื่อนไหวที่ส่งออกเป็นภาพนิ่งระบุว่าเก็บเฉพาะภาพแรก
+
 * **Smart Auto Convert (วิเคราะห์อัจฉริยะ)**: ตรวจจับเนื้อหาไฟล์จริง (MIME Type) แม้ไฟล์จะไม่มีนามสกุล พร้อมเปิดหน้าต่างแนะนำฟอร์แมตที่เหมาะสมให้เลือก
-* **ปลอดภัย ไม่เขียนทับไฟล์เดิม**: หากมีไฟล์ชื่อซ้ำ ระบบจะเติม `_1`, `_2` ต่อท้ายอัตโนมัติ ข้อมูลไม่มีทางสูญหาย
+* **ไม่เขียนทับไฟล์เดิม**: หากมีไฟล์ชื่อซ้ำ ระบบจะเติม `_1`, `_2` ต่อท้ายอัตโนมัติ
 * **หน้าต่าง UI ทันสมัย**: ใช้ดีไซน์ **GNOME Libadwaita / GTK4** สวยงาม ขนาดใหญ่ ชัดเจน รองรับทั้ง Dark Mode และ Light Mode
 * **แจ้งเตือนผ่านระบบ**: มี Desktop Notification แจ้งเตือนเมื่อกำลังแปลงและเมื่อเสร็จสิ้น
 
@@ -44,6 +49,34 @@
 3. **PDF & Documents**: แปลง PDF เป็น Word (.docx) แก้ไขได้, PDF เป็นรูปภาพ, รวมรูปภาพหลายไฟล์เป็น PDF, แปลง Word/Office/Text เป็น PDF, E-book EPUB
 4. **GIF**: แปลงคลิปวิดีโอเป็นภาพเคลื่อนไหว GIF คมชัดสูง, แปลง GIF กลับเป็นวิดีโอ MP4, รวมภาพนิ่งเป็น GIF, APNG
 
+### ฟอร์แมตที่เพิ่ม
+
+| หมวด | เป้าหมายที่เลือกได้เพิ่ม |
+| --- | --- |
+| รูปภาพ | TIFF, BMP, TGA, JPEG2000 (`.jp2`) |
+| เสียง | FLAC, OPUS, M4A, AAC |
+| วิดีโอ | MKV, MOV, AVI |
+| เอกสารข้อความ | DOCX ↔ ODT / RTF / TXT UTF-8 |
+| ตาราง | XLSX ↔ CSV / ODS และ CSV ↔ ODS |
+
+เลือกไฟล์แล้วใช้เมนู FILE-to-file เดิมได้ทันที ระบบแสดงเฉพาะเป้าหมายที่เข้ากับชนิดเอกสาร เช่น ไม่เสนอ Word ให้กับไฟล์ Excel
+
+- **CSV**: ถ้าสมุดงานมีหลายชีต จะให้เลือกชีตก่อนส่งออก บันทึกค่าในชีตที่เลือกเป็น UTF-8 พร้อม BOM ไม่เก็บสูตรหรือรูปแบบตาราง ชื่อไฟล์มี `_sheet_2` เป็นต้น
+- **CSV → XLSX/ODS**: นำเข้าเป็นข้อความ เพื่อรักษารหัส เลขศูนย์นำหน้า และข้อความที่มีเครื่องหมาย `=` ไว้ตรงตาม CSV
+- **TXT**: เก็บเฉพาะข้อความ รูปแบบหน้า ตาราง และภาพประกอบจะไม่อยู่ในไฟล์ TXT
+- **JPEG2000**: ต้องใช้ Pillow ที่มีตัวเข้ารหัส OpenJPEG; ตรวจแล้วมีใน runtime ที่ใช้ทดสอบครั้งนี้
+- ฟอร์แมตใหม่ใช้เครื่องมือเดิม ไม่ต้องติดตั้งแพ็กเกจเพิ่ม ไฟล์ต้นฉบับและผลลัพธ์เดิมไม่ถูกเขียนทับ
+
+ตัวอย่าง CLI (รันจากโฟลเดอร์โปรเจกต์):
+
+```bash
+python3 -m core.image_converter to_tiff /path/to/image.png
+python3 -m core.video_audio to_flac /path/to/audio.wav
+python3 -m core.video_audio to_mkv /path/to/video.mp4
+python3 -m core.pdf_doc office_to_odt /path/to/document.docx
+python3 -m core.pdf_doc office_to_csv --sheet 2 /path/to/workbook.xlsx
+```
+
 ---
 
 ### วิธีติดตั้ง (Quick Install)
@@ -56,7 +89,23 @@ cd FILE-to-file
 ./install.sh
 ```
 
-*(ระบบจะตรวจสอบ dependencies และติดตั้งเมนูคลิกขวาให้ทันที)*
+ตัวติดตั้งตรวจ Python/Pillow ก่อนติดตั้งเมนู และรายงานตัวแปลงเสริมที่ยังขาด โดยไม่ติดตั้งแพ็กเกจ Python ให้อัตโนมัติ
+
+ความพร้อมของแต่ละฟอร์แมตขึ้นกับเครื่องมือที่ติดตั้งใน Python/ระบบเดียวกับที่เมนูเรียก:
+
+| งาน | เครื่องมือที่ต้องมี |
+| --- | --- |
+| รูปภาพทั่วไป | Pillow |
+| SVG เป็นภาพ | ImageMagick หรือ cairosvg |
+| HEIC | pillow-heif หรือ decoder ระบบที่รองรับ HEIC |
+| PDF เป็น PNG/JPG | PyMuPDF หรือ Poppler (`pdftoppm`), ค่าเริ่มต้น 300 DPI |
+| PDF เป็น Word | pdf2docx |
+| Office/Text เป็น PDF | LibreOffice |
+| PDF เป็น EPUB | Calibre (`ebook-convert`) |
+| EPUB เป็น PDF | Calibre หรือ pandoc พร้อมเครื่องมือสร้าง PDF |
+| วิดีโอ/เสียง/GIF/APNG | FFmpeg |
+
+เมื่อเลือก GIF/APNG จะมีตัวเลือกแปลงภาพเคลื่อนไหวที่เกี่ยวข้อง การแปลงภาพถ่ายเป็น SVG จะฝังภาพ PNG โดยรักษาสีและขนาด ไม่ได้เปลี่ยนรายละเอียดภาพเป็นเส้นเวกเตอร์ ส่วน Potrace ใช้เฉพาะภาพขาวดำแบบ 1-bit เมื่อมีติดตั้ง
 
 #### คำสั่งติดตั้ง Dependencies ของแต่ละ Distro:
 * **Fedora / RHEL:** `sudo dnf install -y ffmpeg poppler-utils libreoffice zenity libnotify`
@@ -80,6 +129,8 @@ cd FILE-to-file
 **FILE-to-file** is an open-source, offline file converter tool tailored for Linux GNOME Nautilus desktop environment. Convert videos, audio, images, PDFs, and documents natively from your right-click context menu.
 
 ### Key Features
+
+Smart Auto offers only targets supported by the installed backends and selected input. It checks image encoders, media streams/codecs/muxers/filters, and sheet-picker availability. Unavailable targets are hidden; first-frame exports are labelled. Missing PDF-to-Word/EPUB backends do not appear as selectable options.
 * **Smart Auto Convert**: Deep MIME inspection detects the actual file type and pops up a modern Libadwaita dialog offering the most sensible target formats.
 * **Collision-Safe**: Never overwrites existing files; auto-appends `_1`, `_2` cleanly.
 * **100% Offline & Private**: All conversions execute locally on your machine with no third-party cloud uploads.
@@ -91,6 +142,10 @@ git clone https://github.com/n0ngXarm/FILE-to-file.git
 cd FILE-to-file
 ./install.sh
 ```
+
+Additional targets include TIFF/BMP/TGA/JP2, FLAC/OPUS/M4A/AAC, MKV/MOV/AVI, Writer formats DOCX/ODT/RTF/TXT and spreadsheets XLSX/ODS/CSV. CSV export selects one sheet and writes UTF-8 with BOM; CSV imports preserve literal text and leading zeroes.
+
+The installer checks Python/Pillow and reports missing optional backends; it does not install Python packages automatically. PDF-to-Word requires pdf2docx, PDF-to-EPUB requires Calibre, and HEIC requires a compatible decoder. PDF image output defaults to 300 DPI. Raster-to-SVG preserves the image in an embedded PNG; it does not turn colour photographs into vector paths.
 
 ---
 

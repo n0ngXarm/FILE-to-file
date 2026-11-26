@@ -6,10 +6,17 @@ BASE_DIR = Path(__file__).resolve().parent
 SCRIPTS = {
     "1_Video_and_Audio": [
         ("Video to MP4", "core.video_audio", "to_mp4"),
+        ("Video to MKV", "core.video_audio", "to_mkv"),
+        ("Video to MOV", "core.video_audio", "to_mov"),
+        ("Video to AVI", "core.video_audio", "to_avi"),
         ("Video to MP3", "core.video_audio", "to_mp3"),
         ("Audio to MP3", "core.video_audio", "to_mp3"),
         ("Audio to WAV", "core.video_audio", "to_wav"),
         ("Audio to OGG", "core.video_audio", "to_ogg"),
+        ("Audio to FLAC", "core.video_audio", "to_flac"),
+        ("Audio to OPUS", "core.video_audio", "to_opus"),
+        ("Audio to M4A", "core.video_audio", "to_m4a"),
+        ("Audio to AAC", "core.video_audio", "to_aac"),
         ("MOV to MP4", "core.video_audio", "mov_to_mp4"),
     ],
     "2_Image": [
@@ -17,6 +24,10 @@ SCRIPTS = {
         ("Image to JPG", "core.image_converter", "to_jpg"),
         ("Image to WebP", "core.image_converter", "to_webp"),
         ("Image to ICO", "core.image_converter", "to_ico"),
+        ("Image to TIFF", "core.image_converter", "to_tiff"),
+        ("Image to BMP", "core.image_converter", "to_bmp"),
+        ("Image to TGA", "core.image_converter", "to_tga"),
+        ("Image to JPEG2000", "core.image_converter", "to_jp2"),
         ("WEBP to PNG", "core.image_converter", "webp_to_png"),
         ("JFIF to PNG", "core.image_converter", "jfif_to_png"),
         ("HEIC to JPG", "core.image_converter", "heic_to_jpg"),
@@ -30,6 +41,13 @@ SCRIPTS = {
         ("PDF to Images (JPG)", "core.pdf_doc", "pdf_to_jpg"),
         ("Images to PDF", "core.pdf_doc", "images_to_pdf"),
         ("Office Doc to PDF", "core.pdf_doc", "doc_to_pdf"),
+        ("Office to DOCX", "core.pdf_doc", "office_to_docx"),
+        ("Office to ODT", "core.pdf_doc", "office_to_odt"),
+        ("Office to RTF", "core.pdf_doc", "office_to_rtf"),
+        ("Office to TXT", "core.pdf_doc", "office_to_txt"),
+        ("Spreadsheet to XLSX", "core.pdf_doc", "office_to_xlsx"),
+        ("Spreadsheet to ODS", "core.pdf_doc", "office_to_ods"),
+        ("Spreadsheet to CSV", "core.pdf_doc", "office_to_csv"),
         ("EPUB to PDF", "core.pdf_doc", "epub_to_pdf"),
         ("PDF to EPUB", "core.pdf_doc", "pdf_to_epub"),
     ],
@@ -65,7 +83,7 @@ exec "$RUNNER" "{module}" "{action}" "$@"
             os.chmod(script_path, 0o755)
 
     # Generate Smart Auto Convert script
-    auto_script = BASE_DIR / "⚡ Smart Auto Convert"
+    auto_script = BASE_DIR / "FILE-to-file"
     auto_content = """#!/usr/bin/env bash
 CONF="${HOME}/.config/FILE-to-file/path.conf"
 if [ -f "$CONF" ]; then

@@ -1,197 +1,262 @@
+import base64
+import io
 import os
 import sys
 import shutil
-import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError, features
 from core.notify import send_notification, show_error_dialog
-from core.utils import get_unique_output_path
+from core.utils import get_unique_output_path, require_output, run_conversion
+
 
 def _ensure_rgb(img: Image.Image) -> Image.Image:
-    """Converts RGBA or LA images to RGB with white background for formats like JPEG."""
+    """Flatten transparent images onto white for formats without alpha."""
     if img.mode in ("RGBA", "LA", "P"):
-        background = Image.new("RGB", img.size, (255, 255, 255))
-        if img.mode == "P":
-            img = img.convert("RGBA")
-        background.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
+        rgba = img.convert("RGBA")
+        background = Image.new("RGB", img.size, "white")
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        rgba.close()
         return background
-    elif img.mode != "RGB":
-        return img.convert("RGB")
-    return img
+    return img if img.mode == "RGB" else img.convert("RGB")
+
+
+def _source_kind(src: Path):
+    with src.open('rb') as stream:
+        header = stream.read(4096)
+    text_header = header.decode('utf-16' if header[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig', errors='replace').lstrip()
+    if (text_header.startswith('<') and '<svg' in text_header) or src.suffix.lower() == '.svg':
+        return 'svg'
+    if src.suffix.lower() in ('.heic', '.heif') or (
+            header[4:8] == b'ftyp' and header[8:12] in
+            (b'heic', b'heix', b'hevc', b'hevx', b'mif1', b'msf1')):
+        return 'heic'
+    return None
+
+
+def _heic_to_png(src, output):
+    errors = []
+    binary = shutil.which('magick') or shutil.which('convert')
+    if binary:
+        try:
+            run_conversion([binary, str(src), 'PNG:'+str(output)], output)
+            return
+        except RuntimeError as error:
+            errors.append(str(error))
+    if shutil.which('ffmpeg'):
+        try:
+            run_conversion(['ffmpeg', '-y', '-i', str(src), '-frames:v', '1',
+                            str(output)], output)
+            return
+        except RuntimeError as error:
+            errors.append(str(error))
+    raise RuntimeError('ไม่สามารถอ่าน HEIC ได้ ต้องใช้ pillow-heif หรือ decoder ที่รองรับ HEIC'
+                       + ('\n'+'\n'.join(errors) if errors else ''))
+
+
+@contextmanager
+def open_image(input_path):
+    """Decode supported images once, respecting orientation and temporary files."""
+    src = Path(input_path).resolve()
+    with tempfile.TemporaryDirectory(prefix='file-to-file-image-') as temp:
+        try:
+            image = Image.open(src)
+        except UnidentifiedImageError:
+            kind = _source_kind(src)
+            decoded = Path(temp) / 'decoded.png'
+            if kind == 'svg':
+                svg_to_png(str(src), str(decoded))
+            elif kind == 'heic':
+                try:
+                    import pillow_heif
+                    pillow_heif.register_heif_opener()
+                except ImportError:
+                    _heic_to_png(src, decoded)
+                else:
+                    try:
+                        image = Image.open(src)
+                    except (OSError, ValueError):
+                        _heic_to_png(src, decoded)
+                    else:
+                        with image:
+                            oriented = ImageOps.exif_transpose(image)
+                            try:
+                                yield oriented
+                            finally:
+                                oriented.close()
+                        return
+            else:
+                raise
+            image = Image.open(decoded)
+        with image:
+            oriented = ImageOps.exif_transpose(image)
+            try:
+                yield oriented
+            finally:
+                oriented.close()
+
+
+def _save_image(image, output_path, target_ext):
+    converted = image
+    dpi = image.info.get('dpi')
+    metadata = {'dpi': dpi} if isinstance(dpi, tuple) and len(dpi) == 2 else {}
+    try:
+        if target_ext in ('jpg', 'jpeg', 'jfif'):
+            converted = _ensure_rgb(image)
+            converted.save(output_path, 'JPEG', quality=95, subsampling=0,
+                           optimize=True, **metadata)
+        elif target_ext == 'png':
+            if image.mode == 'CMYK':
+                converted = image.convert('RGB')
+            converted.save(output_path, 'PNG', optimize=True, **metadata)
+        elif target_ext == 'webp':
+            image.save(output_path, 'WEBP', quality=90)
+        elif target_ext == 'ico':
+            if image.width < 16 or image.height < 16:
+                raise ValueError('ICO ต้องใช้ภาพขนาดอย่างน้อย 16 × 16 พิกเซล')
+            converted = image.convert('RGBA')
+            converted.save(output_path, 'ICO', sizes=[(s, s) for s in (16, 32, 48, 64, 128, 256)])
+        elif target_ext == 'bmp':
+            converted = _ensure_rgb(image)
+            converted.save(output_path, 'BMP')
+        elif target_ext in ('tif', 'tiff'):
+            if image.mode == 'P' and 'transparency' in image.info:
+                converted = image.convert('RGBA')
+            converted.save(output_path, 'TIFF', compression='tiff_deflate', **metadata)
+        elif target_ext == 'tga':
+            if image.mode not in ('RGB', 'RGBA', 'L', 'P') or (image.mode == 'P' and 'transparency' in image.info):
+                converted = image.convert('RGBA')
+            converted.save(output_path, 'TGA')
+        elif target_ext in ('jp2', 'j2k', 'jpeg2000'):
+            if not features.check('jpg_2000'):
+                raise RuntimeError('Pillow ที่ใช้อยู่ไม่รองรับ JPEG2000')
+            if image.mode not in ('RGB', 'RGBA', 'L', 'I;16'):
+                converted = image.convert('RGBA')
+            converted.save(output_path, 'JPEG2000', irreversible=False)
+        else:
+            image.save(output_path, target_ext.upper())
+    finally:
+        if converted is not image:
+            converted.close()
+
 
 def convert_image(input_path: str, target_format: str) -> str:
-    target_ext = target_format.lower().lstrip(".")
+    target_ext = target_format.lower().lstrip('.')
     src = Path(input_path).resolve()
-    output_path = src.with_suffix(f".{target_ext}")
+    output_path = src.with_suffix('.'+target_ext)
     if output_path == src:
-        output_path = src.with_name(f"{src.stem}_converted.{target_ext}")
+        output_path = src.with_name(f'{src.stem}_converted.{target_ext}')
     output_path = get_unique_output_path(output_path)
-
-    # Check for HEIC
-    if src.suffix.lower() in (".heic", ".heif"):
-        return heic_to_format(input_path, target_ext)
-
-    # Check for SVG source
-    if src.suffix.lower() == ".svg":
-        return svg_to_png(input_path, str(output_path))
-
-    # Check for SVG target
-    if target_ext == "svg":
+    if target_ext == 'svg':
+        try:
+            root = ET.parse(src).getroot()
+            is_svg = root.tag in ('svg', '{http://www.w3.org/2000/svg}svg')
+        except ET.ParseError:
+            is_svg = False
+        if is_svg:
+            shutil.copy2(src, output_path)
+            return str(output_path)
         return png_to_svg(input_path)
+    try:
+        with open_image(src) as image:
+            _save_image(image, output_path, target_ext)
+        return require_output(output_path)
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
 
-    with Image.open(src) as img:
-        if target_ext in ("jpg", "jpeg"):
-            img = _ensure_rgb(img)
-            img.save(output_path, "JPEG", quality=95, optimize=True)
-        elif target_ext == "png":
-            img.save(output_path, "PNG", optimize=True)
-        elif target_ext == "webp":
-            img.save(output_path, "WEBP", quality=90)
-        elif target_ext == "ico":
-            # For ICO, resize icon nicely
-            sizes = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-            img.save(output_path, format="ICO", sizes=sizes)
-        elif target_ext == "bmp":
-            img = _ensure_rgb(img)
-            img.save(output_path, "BMP")
-        else:
-            img.save(output_path, target_ext.upper())
-
-    return str(output_path)
 
 def jfif_to_png(input_path: str) -> str:
-    return convert_image(input_path, "png")
+    return convert_image(input_path, 'png')
 
-def heic_to_format(input_path: str, target_format: str = "jpg") -> str:
-    target_ext = target_format.lower().lstrip(".")
-    src = Path(input_path)
-    output_path = src.with_suffix(f".{target_ext}")
 
-    # Try pillow_heif if available
-    try:
-        import pillow_heif
-        pillow_heif.register_heif_opener()
-        with Image.open(src) as img:
-            if target_ext in ("jpg", "jpeg"):
-                img = _ensure_rgb(img)
-                img.save(output_path, "JPEG", quality=95)
-            else:
-                img.save(output_path, target_ext.upper())
-        return str(output_path)
-    except Exception:
-        pass
+def heic_to_format(input_path: str, target_format: str = 'jpg') -> str:
+    return convert_image(input_path, target_format)
 
-    # Try ImageMagick
-    if shutil.which("magick") or shutil.which("convert"):
-        cmd_bin = "magick" if shutil.which("magick") else "convert"
-        subprocess.run([cmd_bin, str(src), str(output_path)], check=True)
-        return str(output_path)
-
-    # Try ffmpeg
-    if shutil.which("ffmpeg"):
-        subprocess.run(["ffmpeg", "-y", "-i", str(src), str(output_path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return str(output_path)
-
-    raise RuntimeError("ไม่สามารถแปลงไฟล์ HEIC ได้ กรุณาติดตั้ง pillow-heif หรือ libheif")
 
 def png_to_svg(input_path: str) -> str:
     src = Path(input_path).resolve()
-    output_path = get_unique_output_path(src.with_suffix(".svg"))
-
-    # If potrace is installed, vectorize cleanly
-    if shutil.which("potrace"):
-        pnm_path = src.with_suffix(".pnm")
-        try:
-            with Image.open(src) as img:
-                img.convert("1").save(pnm_path)
-            subprocess.run(["potrace", str(pnm_path), "-s", "-o", str(output_path)], check=True)
-            if pnm_path.exists():
-                pnm_path.unlink()
-            return str(output_path)
-        except Exception:
-            if pnm_path.exists():
-                pnm_path.unlink()
-
-    # Fallback: embed high-resolution PNG in standard scalable SVG wrapper
-    with Image.open(src) as img:
-        width, height = img.size
-    import base64
-    with open(src, "rb") as f:
-        b64_data = base64.b64encode(f.read()).decode("utf-8")
-
-    svg_content = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
-  <image width="{width}" height="{height}" xlink:href="data:image/png;base64,{b64_data}"/>
+    output_path = get_unique_output_path(src.with_suffix('.svg'))
+    with open_image(src) as image:
+        # Potrace traces one-bit line art; applying it to colour photos loses detail.
+        if image.mode == '1' and shutil.which('potrace'):
+            with tempfile.TemporaryDirectory(prefix='file-to-file-trace-') as temp:
+                pnm_path = Path(temp) / 'trace.pnm'
+                image.save(pnm_path)
+                try:
+                    run_conversion(['potrace', str(pnm_path), '-s', '-o', str(output_path)], output_path)
+                    return str(output_path)
+                except RuntimeError:
+                    pass
+        width, height = image.size
+        stream = io.BytesIO()
+        _save_image(image, stream, 'png')
+        data = base64.b64encode(stream.getvalue()).decode('ascii')
+    content = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+  <image width="{width}" height="{height}" xlink:href="data:image/png;base64,{data}"/>
 </svg>'''
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write(svg_content)
+    output_path.write_text(content, encoding='utf-8')
     return str(output_path)
 
+
 def svg_to_png(input_path: str, output_path: str = None) -> str:
-    src = Path(input_path)
-    if not output_path:
-        output_path = str(src.with_suffix(".png"))
-
-    # Try ImageMagick
-    if shutil.which("magick") or shutil.which("convert"):
-        cmd_bin = "magick" if shutil.which("magick") else "convert"
-        subprocess.run([cmd_bin, "-background", "none", "-density", "300", str(src), str(output_path)], check=True)
-        return str(output_path)
-
-    # Try cairosvg if available
+    src = Path(input_path).resolve()
+    output = get_unique_output_path(Path(output_path) if output_path else src.with_suffix('.png'))
+    errors = []
+    binary = shutil.which('magick') or shutil.which('convert')
+    if binary:
+        try:
+            run_conversion([binary, '-background', 'none', '-density', '300',
+                            str(src), 'PNG:'+str(output)], output)
+            return str(output)
+        except RuntimeError as error:
+            errors.append(str(error))
     try:
         import cairosvg
-        cairosvg.svg2png(url=str(src), write_to=str(output_path))
-        return str(output_path)
-    except Exception:
+    except ImportError:
         pass
+    else:
+        try:
+            cairosvg.svg2png(url=str(src), write_to=str(output), dpi=300)
+            return require_output(output)
+        except Exception as error:
+            output.unlink(missing_ok=True)
+            errors.append(str(error))
+    raise RuntimeError('ไม่สามารถอ่าน SVG ได้ ต้องใช้ ImageMagick หรือ cairosvg'
+                       + ('\n'+'\n'.join(errors) if errors else ''))
 
-    raise RuntimeError("ไม่สามารถแปลงไฟล์ SVG เป็น PNG ได้ กรุณาติดตั้ง ImageMagick")
 
 def main():
     if len(sys.argv) < 3:
-        print("Usage: python3 -m core.image_converter <action> <file1> [file2...]")
-        print("Actions: to_png, to_jpg, to_webp, to_ico, to_svg, jfif_to_png, heic_to_jpg, heic_to_png")
+        print('Usage: python3 -m core.image_converter <action> <file1> [file2...]')
         sys.exit(1)
-
-    action = sys.argv[1]
-    files = sys.argv[2:]
-
-    send_notification("FILE-to-file: Image", f"กำลังแปลง {len(files)} รูปภาพ...")
-
-    success_count = 0
-    errors = []
-
-    for f in files:
-        if not os.path.exists(f):
-            continue
+    action, files = sys.argv[1], sys.argv[2:]
+    formats = {'to_png':'png', 'webp_to_png':'png', 'jfif_to_png':'png',
+               'to_jpg':'jpg', 'webp_to_jpg':'jpg', 'to_webp':'webp',
+               'to_ico':'ico', 'to_svg':'svg', 'svg_to_png':'png',
+               'heic_to_jpg':'jpg', 'heic_to_png':'png', 'to_bmp':'bmp',
+               'to_tiff':'tiff', 'to_tif':'tif', 'to_tga':'tga', 'to_jp2':'jp2',
+               'to_jpeg2000':'jp2'}
+    if action not in formats:
+        show_error_dialog('FILE-to-file', f'ไม่รู้จักคำสั่งแปลงภาพ: {action}')
+        sys.exit(1)
+    send_notification('FILE-to-file: Image', f'กำลังแปลง {len(files)} รูปภาพ...')
+    success_count, errors = 0, []
+    for filename in files:
         try:
-            if action in ("to_png", "webp_to_png", "jfif_to_png"):
-                out = convert_image(f, "png")
-            elif action in ("to_jpg", "webp_to_jpg"):
-                out = convert_image(f, "jpg")
-            elif action == "to_webp":
-                out = convert_image(f, "webp")
-            elif action == "to_ico":
-                out = convert_image(f, "ico")
-            elif action == "to_svg":
-                out = png_to_svg(f)
-            elif action == "svg_to_png":
-                out = svg_to_png(f)
-            elif action == "heic_to_jpg":
-                out = heic_to_format(f, "jpg")
-            elif action == "heic_to_png":
-                out = heic_to_format(f, "png")
-            else:
-                fmt = action.replace("to_", "")
-                out = convert_image(f, fmt)
+            if not Path(filename).is_file():
+                raise ValueError('ไม่พบไฟล์รูปภาพ')
+            convert_image(filename, formats[action])
             success_count += 1
-        except Exception as e:
-            errors.append(f"{os.path.basename(f)}: {str(e)}")
-
+        except Exception as error:
+            errors.append(f'{os.path.basename(filename)}: {error}')
     if errors:
-        show_error_dialog("ข้อผิดพลาดในการแปลงรูปภาพ", "\n".join(errors))
-    else:
-        send_notification("FILE-to-file: Image", f"แปลงภาพสำเร็จ {success_count} ไฟล์เรียบร้อยแล้ว")
+        show_error_dialog('ข้อผิดพลาดในการแปลงรูปภาพ', '\n'.join(errors))
+        sys.exit(1)
+    send_notification('FILE-to-file: Image', f'แปลงภาพสำเร็จ {success_count} ไฟล์เรียบร้อยแล้ว')
 
-if __name__ == "__main__":
+
+if __name__ == '__main__':
     main()

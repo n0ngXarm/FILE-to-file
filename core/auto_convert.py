@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 from core.notify import send_notification, show_error_dialog
 from core.ui_dialog import select_target_format
+from core.utils import office_family
+from core.conversion_support import filter_conversion_options
 
 def detect_file_type(file_path: str) -> dict:
     """
@@ -17,50 +19,70 @@ def detect_file_type(file_path: str) -> dict:
     human_desc = "Unknown File"
 
     try:
-        res = subprocess.run(["file", "--mime-type", "-b", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+        res = subprocess.run(["file", "--mime-type", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
         mime = res.stdout.strip()
     except Exception:
         pass
 
     try:
-        res2 = subprocess.run(["file", "-b", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+        res2 = subprocess.run(["file", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
         human_desc = res2.stdout.strip()
     except Exception:
         pass
 
-    # Categorize
-    category = "unknown"
-    if mime == "application/pdf" or ext == "pdf":
-        category = "pdf"
-        human_desc = "เอกสาร PDF (Portable Document Format)"
-    elif mime.startswith("image/") or ext in ("png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "jfif", "bmp", "tiff", "ico", "svg"):
-        category = "image"
-        human_desc = f"ไฟล์รูปภาพ ({mime} / .{ext})"
-    elif mime.startswith("video/") or ext in ("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v"):
-        category = "video"
-        human_desc = f"ไฟล์วิดีโอ ({mime} / .{ext})"
-    elif mime.startswith("audio/") or ext in ("mp3", "wav", "ogg", "aac", "m4a", "flac", "wma"):
-        category = "audio"
-        human_desc = f"ไฟล์เสียง ({mime} / .{ext})"
-    elif mime in (
+    # Trust recognized content before the filename extension.
+    office_mimes = {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/msword",
-        "application/vnd.ms-excel",
-        "application/vnd.ms-powerpoint",
+        "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
         "application/vnd.oasis.opendocument.text",
-        "text/plain",
-        "text/markdown",
-        "text/csv"
-    ) or ext in ("docx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "odp", "txt", "md", "csv"):
-        category = "office"
-        human_desc = f"เอกสาร Office / ข้อความ ({mime} / .{ext})"
-    elif ext == "epub" or "epub" in mime:
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "text/plain", "text/markdown", "text/csv",
+        "application/rtf", "text/rtf",
+    }
+    category = "unknown"
+    if mime == "application/pdf":
+        category = "pdf"
+    elif mime.startswith("image/"):
+        category = "image"
+    elif mime.startswith("video/"):
+        category = "video"
+    elif mime.startswith("audio/"):
+        category = "audio"
+    elif "epub" in mime:
         category = "epub"
-        human_desc = "หนังสืออิเล็กทรอนิกส์ Ebook (EPUB)"
+    elif mime in office_mimes:
+        category = "office"
+    else:
+        extensions = {
+            "pdf": {"pdf"},
+            "image": {"png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "jfif", "bmp", "tif", "tiff", "ico", "svg", "apng", "tga", "jp2", "j2k", "jpx"},
+            "video": {"mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v"},
+            "audio": {"mp3", "wav", "ogg", "aac", "m4a", "flac", "wma", "opus"},
+            "office": {"docx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "odp", "txt", "md", "csv", "rtf"},
+            "epub": {"epub"},
+        }
+        for candidate, suffixes in extensions.items():
+            if ext in suffixes:
+                category = candidate
+                break
+    labels = {"pdf": "เอกสาร PDF", "image": "ไฟล์รูปภาพ", "video": "ไฟล์วิดีโอ",
+              "audio": "ไฟล์เสียง", "office": "เอกสาร Office / ข้อความ", "epub": "หนังสือ EPUB"}
+    if category in labels:
+        human_desc = f"{labels[category]} ({mime} / .{ext})"
 
+    animated = False
+    if category == "image" and mime in ("image/png", "image/apng", "image/vnd.mozilla.apng", "image/gif"):
+        try:
+            from PIL import Image
+            with Image.open(src) as image:
+                animated = bool(getattr(image, "is_animated", False))
+        except OSError:
+            pass
     return {
+        "animated": animated,
         "category": category,
         "mime": mime,
         "desc": human_desc,
@@ -74,8 +96,8 @@ def get_options_for_category(category: str, is_multiple: bool = False) -> list:
     if category == "pdf":
         return [
             ("docx", "Word (.docx) - แปลงเป็นเอกสารแก้ไขข้อความได้", "core.pdf_doc", "pdf_to_docx"),
-            ("png", "รูปภาพ PNG - เรนเดอร์แยกภาพทุกหน้า", "core.pdf_doc", "pdf_to_png"),
-            ("jpg", "รูปภาพ JPG - เรนเดอร์แยกภาพทุกหน้า", "core.pdf_doc", "pdf_to_jpg"),
+            ("png", "รูปภาพ PNG - 300 DPI แยกภาพทุกหน้า", "core.pdf_doc", "pdf_to_png"),
+            ("jpg", "รูปภาพ JPG - 300 DPI แยกภาพทุกหน้า", "core.pdf_doc", "pdf_to_jpg"),
             ("epub", "Ebook (.epub) - แปลงเป็นหนังสือดิจิทัล", "core.pdf_doc", "pdf_to_epub"),
         ]
     elif category == "image":
@@ -85,6 +107,10 @@ def get_options_for_category(category: str, is_multiple: bool = False) -> list:
             ("webp", "WebP - รูปภาพโหลดเร็ว ประหยัดพื้นที่จัดเก็บ", "core.image_converter", "to_webp"),
             ("pdf", "PDF - รวมภาพเป็นเอกสาร PDF", "core.pdf_doc", "images_to_pdf"),
             ("ico", "ICO - ไอคอนหลายขนาด (16x16 ถึง 256x256)", "core.image_converter", "to_ico"),
+            ("tiff", "TIFF - เก็บรายละเอียดภาพแบบไม่สูญเสีย", "core.image_converter", "to_tiff"),
+            ("bmp", "BMP - ภาพมาตรฐานแบบไม่บีบอัด", "core.image_converter", "to_bmp"),
+            ("tga", "TGA - ภาพสำหรับงานกราฟิก / รองรับความโปร่งใส", "core.image_converter", "to_tga"),
+            ("jp2", "JPEG2000 (.jp2) - บีบอัดแบบไม่สูญเสียรายละเอียด", "core.image_converter", "to_jp2"),
         ]
         if is_multiple:
             opts.append(("gif", "GIF - รวมภาพทั้งหมดเป็นภาพเคลื่อนไหว", "core.gif_converter", "images_to_gif"))
@@ -95,84 +121,107 @@ def get_options_for_category(category: str, is_multiple: bool = False) -> list:
             ("gif", "GIF - แปลงคลิปเป็นภาพเคลื่อนไหว GIF", "core.gif_converter", "video_to_gif"),
             ("mp4", "MP4 - แปลงเป็นวิดีโอมาตรฐานสากล H.264", "core.video_audio", "to_mp4"),
             ("wav", "WAV - แยกเสียงแบบไม่สูญเสียคุณภาพ (Lossless)", "core.video_audio", "to_wav"),
+            ("mkv", "MKV - วิดีโอ H.264 และเสียง AAC", "core.video_audio", "to_mkv"),
+            ("mov", "MOV - วิดีโอ QuickTime H.264", "core.video_audio", "to_mov"),
+            ("avi", "AVI - วิดีโอ MPEG-4 และเสียง MP3", "core.video_audio", "to_avi"),
         ]
     elif category == "audio":
         return [
             ("mp3", "MP3 - แปลงเป็นไฟล์เสียงมาตรฐานสากล", "core.video_audio", "to_mp3"),
             ("wav", "WAV - แปลงเป็นเสียง Lossless", "core.video_audio", "to_wav"),
             ("ogg", "OGG - แปลงเป็นเสียง Vorbis", "core.video_audio", "to_ogg"),
+            ("flac", "FLAC - เสียงบีบอัดแบบไม่สูญเสีย", "core.video_audio", "to_flac"),
+            ("opus", "OPUS - เสียงขนาดเล็ก คุณภาพดี", "core.video_audio", "to_opus"),
+            ("m4a", "M4A - เสียง AAC ในไฟล์ M4A", "core.video_audio", "to_m4a"),
+            ("aac", "AAC - ไฟล์เสียง AAC", "core.video_audio", "to_aac"),
         ]
-    elif category in ("office", "epub"):
+    elif category == "epub":
+        return [("pdf", "PDF - แปลงหนังสือ EPUB เป็น PDF", "core.pdf_doc", "epub_to_pdf")]
+    elif category == "office":
         return [
             ("pdf", "PDF - บันทึกเป็นเอกสาร PDF มาตรฐาน", "core.pdf_doc", "doc_to_pdf"),
         ]
-    else:
-        # Unknown fallback: offer text/hex or view info
-        return [
-            ("pdf", "ลองแปลงเป็น PDF (หากเป็นเอกสาร/ข้อความ)", "core.pdf_doc", "doc_to_pdf"),
-        ]
+    return []
+
 
 def ask_user_choice_zenity(file_info: dict, options: list, filename: str) -> tuple:
-    """
-    Shows a clean Zenity dialog for the user to choose their desired target format.
-    """
-    if not shutil.which("zenity") or not os.environ.get("DISPLAY"):
-        return options[0]  # Default to first option if GUI not available
+    from core.ui_dialog import show_fallback_zenity_dialog
+    return show_fallback_zenity_dialog(file_info, options, filename)
 
-    cmd = [
-        "zenity", "--list", "--radiolist",
-        "--title=Smart Auto Convert",
-        f"--text=ตรวจพบ: <b>{file_info['desc']}</b>\nไฟล์: <i>{filename}</i>\n\nกรุณาเลือกรูปแบบที่ต้องการแปลง:",
-        "--column=เลือก", "--column=รหัส", "--column=รูปแบบผลลัพธ์",
-        "--height=340", "--width=520"
-    ]
 
-    for i, (key, desc, _, _) in enumerate(options):
-        selected = "TRUE" if i == 0 else "FALSE"
-        cmd.extend([selected, key, desc])
+def _options_for_file(info, is_multiple):
+    options = get_options_for_category(info["category"], is_multiple)
+    if info["category"] == "office":
+        family = office_family(info.get("ext", ""), info.get("mime", ""))
+        if family == "writer":
+            options += [
+                ("docx", "DOCX - เอกสาร Word", "core.pdf_doc", "office_to_docx"),
+                ("odt", "ODT - เอกสาร OpenDocument", "core.pdf_doc", "office_to_odt"),
+                ("rtf", "RTF - เอกสารข้อความพร้อมรูปแบบ", "core.pdf_doc", "office_to_rtf"),
+                ("txt", "TXT UTF-8 - เฉพาะข้อความ ไม่เก็บรูปแบบเอกสาร", "core.pdf_doc", "office_to_txt"),
+            ]
+        elif family == "calc":
+            options += [
+                ("xlsx", "XLSX - สมุดงาน Excel", "core.pdf_doc", "office_to_xlsx"),
+                ("ods", "ODS - สมุดงาน OpenDocument", "core.pdf_doc", "office_to_ods"),
+                ("csv", "CSV UTF-8 - ส่งออกค่าข้อมูลจากชีตที่เลือก", "core.pdf_doc", "office_to_csv"),
+            ]
+    if info.get("mime") == "image/gif":
+        options += [
+            ("mp4", "MP4 - แปลง GIF เป็นวิดีโอ", "core.gif_converter", "gif_to_mp4"),
+            ("apng", "APNG - ภาพเคลื่อนไหว PNG", "core.gif_converter", "gif_to_apng"),
+        ]
+    elif info.get("mime") in ("image/png", "image/apng", "image/vnd.mozilla.apng") and info.get("animated"):
+        options = [option for option in options if option[0] != "gif"]
+        options.append(("gif", "GIF - แปลง APNG เป็น GIF", "core.gif_converter", "apng_to_gif"))
+    return options
 
-    try:
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        chosen_key = res.stdout.strip()
-        if not chosen_key:
-            return None  # User clicked cancel
-        for opt in options:
-            if opt[0] == chosen_key:
-                return opt
-    except Exception:
-        pass
-
-    return options[0]
 
 def auto_convert_files(files: list):
     if not files:
-        send_notification("FILE-to-file", "ไม่มีไฟล์ที่ถูกเลือก")
-        return
-
-    first_file = files[0]
-    file_info = detect_file_type(first_file)
+        show_error_dialog("FILE-to-file", "ไม่มีไฟล์ที่ถูกเลือก")
+        return 1
+    files = [str(Path(filename).absolute()) for filename in files]
+    for filename in files:
+        if not Path(filename).is_file():
+            show_error_dialog("FILE-to-file", f"ไม่พบไฟล์: {filename}")
+            return 1
+    infos = [detect_file_type(filename) for filename in files]
     is_multiple = len(files) > 1
-
-    options = get_options_for_category(file_info["category"], is_multiple=is_multiple)
-
-    display_name = os.path.basename(first_file)
+    options = _options_for_file(infos[0], is_multiple)
+    for info in infos[1:]:
+        compatible = {(o[0], o[2], o[3]) for o in _options_for_file(info, is_multiple)}
+        options = [o for o in options if (o[0], o[2], o[3]) in compatible]
+    if not options:
+        show_error_dialog("FILE-to-file", "ไม่มีรูปแบบแปลงที่ใช้ร่วมกันได้สำหรับไฟล์ที่เลือก กรุณาเลือกไฟล์ประเภทเดียวกันที่รองรับ")
+        return 1
+    options, unavailable = filter_conversion_options(files, infos, options)
+    if not options:
+        reasons = list(dict.fromkeys(item['reason'] for item in unavailable))
+        show_error_dialog("FILE-to-file", "ยังไม่มีรูปแบบที่พร้อมใช้สำหรับไฟล์ที่เลือก:\n" + "\n".join(reasons))
+        return 1
+    display_name = os.path.basename(files[0])
     if is_multiple:
         display_name += f" (และอีก {len(files) - 1} ไฟล์)"
-
-    choice = select_target_format(file_info, options, display_name)
-    if not choice:
-        # User canceled
-        return
-
+    try:
+        display_info = dict(infos[0], unavailable_formats=unavailable)
+        choice = select_target_format(display_info, options, display_name)
+    except RuntimeError as error:
+        show_error_dialog("FILE-to-file", str(error))
+        return 1
+    if choice is None:
+        return 0
+    if choice not in options:
+        show_error_dialog("FILE-to-file", "รูปแบบที่เลือกไม่รองรับไฟล์ชุดนี้")
+        return 1
     key, title, module, action = choice
-
-    # Invoke module action
     send_notification("FILE-to-file", f"กำลังแปลงไฟล์เป็น {key.upper()}...")
+    try:
+        return subprocess.run([sys.executable, "-m", module, action] + files).returncode
+    except OSError as error:
+        show_error_dialog("FILE-to-file", str(error))
+        return 1
 
-    cmd = [sys.executable, "-m", module, action] + files
-    res = subprocess.run(cmd)
-    if res.returncode != 0:
-        show_error_dialog("ข้อผิดพลาด", "ไม่สามารถแปลงไฟล์ได้ กรุณาตรวจสอบความถูกต้องของไฟล์")
 
 def main():
     if len(sys.argv) < 2:
@@ -185,7 +234,7 @@ def main():
     else:
         files = args
 
-    auto_convert_files(files)
+    sys.exit(auto_convert_files(files))
 
 if __name__ == "__main__":
     main()

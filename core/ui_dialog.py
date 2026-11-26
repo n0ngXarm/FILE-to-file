@@ -2,6 +2,8 @@ import os
 import sys
 import shutil
 import subprocess
+from html import escape
+from core.notify import show_error_dialog
 
 def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
     """
@@ -11,11 +13,17 @@ def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
       (True, None)          -> User clicked Cancel or closed the window
       (False, None)         -> Framework failed / Exception, need fallback
     """
+    if not options:
+        return (True, None)
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return (False, None)
     try:
         import gi
         gi.require_version('Gtk', '4.0')
         gi.require_version('Adw', '1')
         from gi.repository import Gtk, Adw, Gio
+        if not Gtk.init_check():
+            return (False, None)
 
         selected_result = {"choice": options[0] if options else None, "confirmed": False}
 
@@ -25,6 +33,13 @@ def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
                 super().__init__(application_id=app_id, flags=Gio.ApplicationFlags.FLAGS_NONE)
 
             def do_activate(self):
+                try:
+                    self.build_window()
+                except Exception as error:
+                    selected_result["error"] = error
+                    self.quit()
+
+            def build_window(self):
                 win = Adw.ApplicationWindow(application=self)
                 win.set_title("Smart Auto Convert")
                 win.set_default_size(740, 600)
@@ -40,11 +55,11 @@ def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
                 # 1. Header / File Info Group
                 info_group = Adw.PreferencesGroup()
                 info_group.set_title("รายละเอียดไฟล์ที่เลือก")
-                info_group.set_description(f"ตรวจพบ: <b>{file_info.get('desc', 'Unknown')}</b>")
+                info_group.set_description(f"ตรวจพบ: {file_info.get('desc', 'Unknown')}")
 
                 file_row = Adw.ActionRow()
-                file_row.set_title(f"<span size='large' weight='bold'>{filename}</span>")
-                file_row.set_subtitle(f"MIME Type: {file_info.get('mime', 'N/A')}")
+                file_row.set_title(f"<span size='large' weight='bold'>{escape(filename)}</span>")
+                file_row.set_subtitle(f"MIME Type: {escape(file_info.get('mime', 'N/A'))}")
                 file_row.set_icon_name("document-properties-symbolic")
                 info_group.add(file_row)
                 main_box.append(info_group)
@@ -53,14 +68,18 @@ def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
                 opt_group = Adw.PreferencesGroup()
                 opt_group.set_title("เลือกรูปแบบที่ต้องการแปลง (Target Format)")
                 opt_group.set_description("คลิกเลือกฟอร์แมตผลลัพธ์ที่ต้องการ:")
+                hidden = file_info.get('unavailable_formats', [])
+                if hidden:
+                    opt_group.set_description("แสดงเฉพาะรูปแบบที่พร้อมใช้งาน\nยังไม่พร้อม: "
+                                              + ", ".join(item['format'] for item in hidden))
 
                 first_check = None
 
                 for i, opt in enumerate(options):
                     key, title, module, action = opt
                     row = Adw.ActionRow()
-                    row.set_title(f"<span size='medium' weight='bold'>ฟอร์แมต: {key.upper()}</span>")
-                    row.set_subtitle(f"<span size='medium'>{title}</span>")
+                    row.set_title(f"<span size='medium' weight='bold'>ฟอร์แมต: {escape(key.upper())}</span>")
+                    row.set_subtitle(f"<span size='medium'>{escape(title)}</span>")
 
                     check = Gtk.CheckButton()
                     if first_check is None:
@@ -124,6 +143,8 @@ def show_modern_adwaita_dialog(file_info: dict, options: list, filename: str):
 
         app = AutoConvertApp()
         app.run([])
+        if "error" in selected_result:
+            return (False, None)
 
         if selected_result["confirmed"]:
             return (True, selected_result["choice"])
@@ -138,16 +159,22 @@ def show_fallback_zenity_dialog(file_info: dict, options: list, filename: str):
     """
     Enlarged, spacious Zenity dialog as reliable fallback.
     """
-    if not shutil.which("zenity") or not os.environ.get("DISPLAY"):
-        return options[0] if options else None
+    if not shutil.which("zenity") or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        show_error_dialog("FILE-to-file", "ไม่สามารถเปิดหน้าต่างเลือกรูปแบบไฟล์ได้")
+        return None
 
     cmd = [
         "zenity", "--list", "--radiolist",
+        "--print-column=2",
         "--title=Smart Auto Convert",
-        f"--text=\n<b><big><big>ตรวจพบ: {file_info['desc']}</big></big></b>\nไฟล์: <i><big>{filename}</big></i>\n\n<b>กรุณาเลือกรูปแบบที่ต้องการแปลง:</b>\n",
+        f"--text=\n<b><big><big>ตรวจพบ: {escape(file_info['desc'])}</big></big></b>\nไฟล์: <i><big>{escape(filename)}</big></i>\n\n<b>กรุณาเลือกรูปแบบที่ต้องการแปลง:</b>\n",
         "--column=เลือก", "--column=รหัส", "--column=รูปแบบผลลัพธ์",
         "--height=580", "--width=800"
     ]
+    hidden = file_info.get('unavailable_formats', [])
+    if hidden:
+        text_index = next(i for i, value in enumerate(cmd) if value.startswith('--text='))
+        cmd[text_index] += "\nแสดงเฉพาะรูปแบบที่พร้อมใช้งาน; ยังไม่พร้อม: " + escape(", ".join(item['format'] for item in hidden))
 
     for i, (key, desc, _, _) in enumerate(options):
         selected = "TRUE" if i == 0 else "FALSE"
@@ -155,6 +182,8 @@ def show_fallback_zenity_dialog(file_info: dict, options: list, filename: str):
 
     try:
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if res.returncode != 0:
+            return None
         chosen_key = res.stdout.strip().lower()
         if not chosen_key:
             return None  # Canceled
@@ -164,15 +193,44 @@ def show_fallback_zenity_dialog(file_info: dict, options: list, filename: str):
     except Exception:
         pass
 
-    return options[0] if options else None
+    return None
 
 def select_target_format(file_info: dict, options: list, filename: str):
     """
     Displays the UI dialog: prefers modern Libadwaita/GTK4, falls back to enlarged Zenity.
     """
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise RuntimeError("ไม่สามารถเปิดหน้าต่างเลือกรูปแบบไฟล์ได้: ไม่พบ desktop display")
     handled, choice = show_modern_adwaita_dialog(file_info, options, filename)
     if handled:
         return choice
 
     # If Adwaita was unavailable, use enlarged Zenity
+    if not shutil.which("zenity"):
+        raise RuntimeError("ไม่สามารถเปิดหน้าต่างได้ ต้องใช้ GTK4/Libadwaita หรือ Zenity")
     return show_fallback_zenity_dialog(file_info, options, filename)
+
+
+def select_spreadsheet_sheet(names: list, filename: str):
+    """Return a 1-based sheet index; never silently discard the other sheets."""
+    if not shutil.which("zenity") or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise RuntimeError("สมุดงานมีหลายชีต กรุณาระบุ --sheet ตามหมายเลข: "
+                           + ", ".join(f"{i}: {name}" for i, name in enumerate(names, 1)))
+    command = ["zenity", "--list", "--radiolist", "--no-markup", "--print-column=2",
+               "--title=เลือกชีตสำหรับ CSV",
+               f"--text=ไฟล์: {filename}\nCSV เก็บเฉพาะค่าข้อมูลของชีตที่เลือก ไม่เก็บสูตรหรือรูปแบบตาราง",
+               "--column=เลือก", "--column=ลำดับ", "--column=ชื่อชีต", "--width=640", "--height=420"]
+    for index, name in enumerate(names, 1):
+        command += ["TRUE" if index == 1 else "FALSE", str(index), name]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if result.returncode == 1:
+        return None
+    if result.returncode != 0:
+        raise RuntimeError("เปิดหน้าต่างเลือกชีตไม่ได้: "+result.stderr.strip())
+    try:
+        index = int(result.stdout.strip())
+    except ValueError as error:
+        raise RuntimeError("ไม่ได้รับหมายเลขชีตที่ถูกต้อง") from error
+    if not 1 <= index <= len(names):
+        raise RuntimeError("หมายเลขชีตที่เลือกอยู่นอกสมุดงาน")
+    return index

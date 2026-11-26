@@ -11,6 +11,12 @@ NAUTILUS_SCRIPTS_DIR="${HOME}/.local/share/nautilus/scripts"
 LEGACY_DIR="${NAUTILUS_SCRIPTS_DIR}/FILE-to-file"
 CONFIG_DIR="${HOME}/.config/FILE-to-file"
 
+# Check the required runtime before changing an existing installation.
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'from PIL import Image' >/dev/null 2>&1; then
+    echo "ไม่พบ Python 3 พร้อม Pillow กรุณาเตรียม dependencies ก่อนติดตั้ง" >&2
+    exit 1
+fi
+
 echo "=========================================================="
 echo "          ติดตั้ง FILE-to-file Converter                  "
 echo "=========================================================="
@@ -51,9 +57,20 @@ else
     echo "เครื่องมือพื้นฐานของระบบครบถ้วนสมบูรณ์"
 fi
 
-# 3. Install Python requirements
+# 3. Report optional Python backends without installing packages implicitly.
 echo "กำลังตรวจสอบ Python packages..."
-python3 -m pip install --quiet -r "${SCRIPT_DIR}/requirements.txt" 2>/dev/null || true
+python3 - <<'PY'
+import importlib
+for module, description in (
+    ('pymupdf', 'PyMuPDF: ใช้ Poppler สำรองสำหรับ PDF เป็นภาพได้'),
+    ('pdf2docx', 'pdf2docx: จำเป็นสำหรับ PDF เป็น Word'),
+    ('pillow_heif', 'pillow-heif: จำเป็นเมื่อเครื่องมือระบบอ่าน HEIC ไม่ได้'),
+):
+    try:
+        importlib.import_module(module)
+    except Exception:
+        print('ยังไม่พร้อมใช้งาน — ' + description)
+PY
 
 # 4. Clean up legacy nested folder if present
 if [ -d "${LEGACY_DIR}" ]; then

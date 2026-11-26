@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 import os
+import sys
 
 def send_notification(title: str, message: str, urgency: str = "normal", icon: str = "dialog-information"):
     """
@@ -17,7 +18,8 @@ def send_notification(title: str, message: str, urgency: str = "normal", icon: s
                     title,
                     message
                 ],
-                check=False
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5
             )
         except Exception:
             pass
@@ -26,11 +28,13 @@ def show_error_dialog(title: str, message: str):
     """
     Shows an error popup dialog using zenity if available.
     """
-    if shutil.which("zenity") and os.environ.get("DISPLAY"):
+    print(f"{title}: {message}", file=sys.stderr)
+    if shutil.which("zenity") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         try:
             subprocess.run(
-                ["zenity", "--error", f"--title={title}", f"--text={message}", "--timeout=10"],
-                check=False
+                ["zenity", "--error", "--no-markup", f"--title={title}", f"--text={message}", "--timeout=10"],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=15
             )
         except Exception:
             pass
