@@ -18,6 +18,7 @@ class CliWorkflowTests(unittest.TestCase):
         Image.new('RGB',(40,20),'red').save(self.source)
         self.env=dict(os.environ,PATH='/usr/bin:/bin',PYTHONDONTWRITEBYTECODE='1',
                       FILE_TO_FILE_HOME=str(self.project),
+                      FILE_TO_FILE_PYTHON=sys.executable,
                       DBUS_SESSION_BUS_ADDRESS='unix:path=/nonexistent/filetofile-test')
         for key in ('DISPLAY','WAYLAND_DISPLAY','NAUTILUS_SCRIPT_SELECTED_FILE_PATHS'):
             self.env.pop(key,None)

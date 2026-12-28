@@ -49,4 +49,12 @@ for i in "${!FILES[@]}"; do
 done
 cd "$PROJECT_DIR"
 
-exec python3 -m "${MODULE}" "${ACTION}" "${FILES[@]}"
+PYTHON_BIN="${FILE_TO_FILE_PYTHON:-python3}"
+if [ -z "$FILE_TO_FILE_PYTHON" ] && [ -x "${PROJECT_DIR}/.venv/bin/python" ]; then
+    SYSTEM_PYTHON="$(command -v python3 2>/dev/null || true)"
+    if [ -z "$SYSTEM_PYTHON" ] || [ "$SYSTEM_PYTHON" = "/usr/bin/python3" ] || [ "$SYSTEM_PYTHON" = "/bin/python3" ]; then
+        PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"
+    fi
+fi
+
+exec "$PYTHON_BIN" -m "${MODULE}" "${ACTION}" "${FILES[@]}"

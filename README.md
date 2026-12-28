@@ -1,14 +1,17 @@
 # FILE-to-file
 
+<p align="center"><img src="assets/logo.png" width="140" alt="FILE-to-file logo"></p>
+
 <p align="center">
-  <b>เครื่องมือแปลงไฟล์ความเร็วสูงและอเนกประสงค์สำหรับ Linux (GNOME Nautilus)</b><br>
-  <i>Ultra-fast, local, offline file converter suite natively integrated into Linux GNOME Nautilus file manager.</i>
+  <b>เครื่องมือแปลงไฟล์ความเร็วสูงและอเนกประสงค์สำหรับ Linux (GNOME Nautilus) และ Windows</b><br>
+  <i>Ultra-fast, local, offline file converter suite for Linux GNOME Nautilus and Windows.</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT">
   <img src="https://img.shields.io/badge/Python-3.9+-yellow.svg" alt="Python: 3.9+">
-  <img src="https://img.shields.io/badge/Platform-Linux%20%2F%20GNOME-orange.svg" alt="Platform: Linux GNOME">
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-orange.svg" alt="Platform: Linux and Windows">
+  <a href="https://github.com/n0ngXarm/FILE-to-file/actions/workflows/tests.yml"><img src="https://github.com/n0ngXarm/FILE-to-file/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://ko-fi.com/n0ngXarm"><img src="https://img.shields.io/badge/Ko--fi-F16061?style=flat&logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
   <a href="https://buymeacoffee.com/n0ngXarm"><img src="https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee"></a>
 </p>
@@ -149,6 +152,17 @@ The installer checks Python/Pillow and reports missing optional backends; it doe
 
 ---
 
+## ชุดโปรแกรมออฟไลน์ฟรีจาก n0ngXarm (Desktop Suite)
+
+| โปรแกรม | ความสามารถหลัก | แพลตฟอร์ม |
+| --- | --- | --- |
+| **[FILE-to-file](https://github.com/n0ngXarm/FILE-to-file)** | แปลงไฟล์รูปภาพ, PDF, เอกสาร Office, วิดีโอ, เสียง และ GIF ออฟไลน์ 100% | Linux · Windows |
+| **[GETEdit](https://github.com/n0ngXarm/GETEdit)** | จัดหน้า PDF, แก้ไข/พิมพ์ข้อความทับ และรวมเอกสารหลายรูปแบบ | Linux · Windows |
+| **[Allzip](https://github.com/n0ngXarm/Allzip)** | บีบอัดไฟล์และโฟลเดอร์เป็น ZIP เต็มสปีดทุกคอร์ใน 1 คลิก | Linux · Windows |
+| **[Send-to-device](https://github.com/n0ngXarm/Send-to-device)** | ส่งไฟล์และโฟลเดอร์ระหว่างอุปกรณ์ของคุณผ่าน Tailscale Taildrop | Linux · Windows · macOS |
+
+---
+
 ## การสนับสนุน / Support & Donation
 โปรเจกต์นี้เปิดให้ทุกคนใช้งานได้ **ฟรี 100% (Free & Open Source)** ภายใต้สัญญาอนุญาต MIT  
 หากเครื่องมือนี้ช่วยให้คุณประหยัดเวลาและทำงานสะดวกขึ้น สามารถร่วมสนับสนุนผู้พัฒนาได้ครับ:
@@ -187,3 +201,15 @@ The installer checks Python/Pillow and reports missing optional backends; it doe
 
 ## License
 This project is licensed under the [MIT License](LICENSE).
+
+## Windows 10/11 x64
+
+FILE-to-file มีหน้าต่าง Desktop GUI (`app.py`) และตัวติดตั้ง Inno Setup แบบ per-user (`FILE-to-file-1.2.0-windows-x64-setup.exe`) สร้างผ่าน Windows CI พร้อมทางลัด Start Menu และ **Send To** (คลิกขวาไฟล์ → Send to → FILE-to-file) โดยไม่ต้องติดตั้ง Python เพิ่ม
+
+ชุดติดตั้งรวม Python, Tk และ Pillow ไว้แล้ว (แปลงรูปภาพและรวมภาพเป็น PDF ได้ทันที) และตรวจจับเครื่องมือเสริมบน `PATH` อัตโนมัติ (FFmpeg สำหรับวิดีโอ/เสียง/GIF, LibreOffice สำหรับ Office, Poppler สำหรับ PDF เป็นรูปภาพ) อ่านรายละเอียดและข้อจำกัดใน [docs/WINDOWS_INSTALLER.md](docs/WINDOWS_INSTALLER.md)
+
+ไฟล์ยัง **ไม่มีลายเซ็นดิจิทัล** จึงอาจมี SmartScreen เตือน โปรแกรมไม่เพิ่ม firewall exceptions, antivirus exclusions, services หรือ startup tasks
+
+## Agent instructions
+
+Read [AGENTS.md](AGENTS.md), PROJECT_PROGRESS.md and the project skill under `.agents/skills/` before maintenance. These are repository-local instructions; no global installation is needed.

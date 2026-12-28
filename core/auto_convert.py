@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import sys
 import shutil
@@ -7,6 +8,38 @@ from core.notify import send_notification, show_error_dialog
 from core.ui_dialog import select_target_format
 from core.utils import office_family
 from core.conversion_support import filter_conversion_options
+
+
+def _sniff_mime_bytes(src: Path) -> str:
+    """Detect common binary MIME types directly from magic bytes (cross-platform fallback)."""
+    try:
+        with src.open("rb") as handle:
+            head = handle.read(32)
+    except OSError:
+        return "application/octet-stream"
+    if head.startswith(b"%PDF-"):
+        return "application/pdf"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith(b"BM"):
+        return "image/bmp"
+    if head.startswith((b"II*\x00", b"MM\x00*")):
+        return "image/tiff"
+    if head.startswith(b"\x00\x00\x01\x00"):
+        return "image/x-icon"
+    if head.startswith(b"\x00\x00\x00\x0cjP  \r\n\x87\n"):
+        return "image/jp2"
+    if b"<svg" in head.lower():
+        return "image/svg+xml"
+    guessed, _ = mimetypes.guess_type(str(src))
+    return guessed or "application/octet-stream"
+
 
 def detect_file_type(file_path: str) -> dict:
     """
@@ -18,17 +51,20 @@ def detect_file_type(file_path: str) -> dict:
     mime = "application/octet-stream"
     human_desc = "Unknown File"
 
-    try:
-        res = subprocess.run(["file", "--mime-type", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
-        mime = res.stdout.strip()
-    except Exception:
-        pass
+    if shutil.which("file"):
+        try:
+            res = subprocess.run(["file", "--mime-type", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+            mime = res.stdout.strip() or mime
+        except Exception:
+            pass
+        try:
+            res2 = subprocess.run(["file", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+            human_desc = res2.stdout.strip() or human_desc
+        except Exception:
+            pass
 
-    try:
-        res2 = subprocess.run(["file", "-b", "--", str(src)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
-        human_desc = res2.stdout.strip()
-    except Exception:
-        pass
+    if mime == "application/octet-stream":
+        mime = _sniff_mime_bytes(src)
 
     # Trust recognized content before the filename extension.
     office_mimes = {
@@ -175,6 +211,145 @@ def _options_for_file(info, is_multiple):
         options = [option for option in options if option[0] != "gif"]
         options.append(("gif", "GIF - แปลง APNG เป็น GIF", "core.gif_converter", "apng_to_gif"))
     return options
+
+
+def get_ready_options_for_files(files: list):
+    """Return (infos, ready_options, unavailable_options) for a list of existing file paths."""
+    infos = [detect_file_type(filename) for filename in files]
+    is_multiple = len(files) > 1
+    options = _options_for_file(infos[0], is_multiple)
+    for info in infos[1:]:
+        compatible = {(o[0], o[2], o[3]) for o in _options_for_file(info, is_multiple)}
+        options = [o for o in options if (o[0], o[2], o[3]) in compatible]
+    if not options:
+        return infos, [], []
+    ready, unavailable = filter_conversion_options(files, infos, options)
+    return infos, ready, unavailable
+
+
+def execute_conversion(module: str, action: str, files: list, sheet=None) -> tuple:
+    """Execute a conversion action directly in-process (works in normal Python and frozen builds).
+
+    Returns (outputs: list[str], errors: list[str]).
+    """
+    outputs = []
+    errors = []
+
+    if module == "core.image_converter":
+        from core.image_converter import convert_image, png_to_svg
+        formats = {
+            "to_png": "png", "webp_to_png": "png", "jfif_to_png": "png",
+            "to_jpg": "jpg", "webp_to_jpg": "jpg", "to_webp": "webp",
+            "to_ico": "ico", "to_svg": "svg", "svg_to_png": "png",
+            "heic_to_jpg": "jpg", "heic_to_png": "png", "to_bmp": "bmp",
+            "to_tiff": "tiff", "to_tif": "tif", "to_tga": "tga",
+            "to_jp2": "jp2", "to_jpeg2000": "jp2",
+        }
+        if action not in formats:
+            return [], [f"ไม่รู้จักคำสั่งแปลงภาพ: {action}"]
+        for filename in files:
+            try:
+                if not Path(filename).is_file():
+                    raise ValueError("ไม่พบไฟล์รูปภาพ")
+                out = png_to_svg(filename) if action == "to_svg" else convert_image(filename, formats[action])
+                outputs.append(str(out))
+            except Exception as error:
+                errors.append(f"{os.path.basename(filename)}: {error}")
+        return outputs, errors
+
+    if module == "core.pdf_doc":
+        from core.pdf_doc import (
+            epub_to_pdf, images_to_pdf, office_to_format,
+            office_to_pdf, pdf_to_docx, pdf_to_epub, pdf_to_images,
+        )
+        if action == "images_to_pdf":
+            try:
+                outputs.append(str(images_to_pdf(files)))
+            except Exception as error:
+                errors.append(str(error))
+            return outputs, errors
+        new_actions = {
+            "office_to_docx": "docx", "office_to_odt": "odt",
+            "office_to_rtf": "rtf", "office_to_txt": "txt",
+            "office_to_xlsx": "xlsx", "office_to_ods": "ods",
+            "office_to_csv": "csv",
+        }
+        for filename in files:
+            try:
+                if not Path(filename).is_file():
+                    raise ValueError("ไม่พบไฟล์")
+                if action in new_actions:
+                    out = office_to_format(filename, new_actions[action], sheet=sheet)
+                    if out is not None:
+                        outputs.append(str(out))
+                elif action in ("pdf_to_docx", "pdf_to_word"):
+                    outputs.append(str(pdf_to_docx(filename)))
+                elif action == "pdf_to_png":
+                    outputs.extend(str(p) for p in pdf_to_images(filename, "png"))
+                elif action == "pdf_to_jpg":
+                    outputs.extend(str(p) for p in pdf_to_images(filename, "jpg"))
+                elif action in ("doc_to_pdf", "office_to_pdf"):
+                    out = epub_to_pdf(filename) if Path(filename).suffix.lower() == ".epub" else office_to_pdf(filename)
+                    outputs.append(str(out))
+                elif action == "epub_to_pdf":
+                    outputs.append(str(epub_to_pdf(filename)))
+                elif action == "pdf_to_epub":
+                    outputs.append(str(pdf_to_epub(filename)))
+                else:
+                    raise ValueError(f"ไม่รู้จักคำสั่งแปลงเอกสาร: {action}")
+            except Exception as error:
+                errors.append(f"{os.path.basename(filename)}: {error}")
+        return outputs, errors
+
+    if module == "core.video_audio":
+        from core.video_audio import audio_to_format, video_to_format, video_to_mp3, video_to_mp4
+        for filename in files:
+            try:
+                if not Path(filename).is_file():
+                    raise ValueError("ไม่พบไฟล์")
+                if action in ("to_mp4", "mov_to_mp4"):
+                    out = video_to_mp4(filename)
+                elif action in ("to_mkv", "to_mov", "to_avi"):
+                    out = video_to_format(filename, action[3:])
+                elif action in ("to_mp3", "video_to_mp3", "audio_to_mp3"):
+                    out = video_to_mp3(filename)
+                elif action.startswith("to_"):
+                    out = audio_to_format(filename, action[3:])
+                else:
+                    raise ValueError(f"ไม่รู้จักคำสั่งแปลงสื่อ: {action}")
+                outputs.append(str(out))
+            except Exception as error:
+                errors.append(f"{os.path.basename(filename)}: {error}")
+        return outputs, errors
+
+    if module == "core.gif_converter":
+        from core.gif_converter import apng_to_gif, gif_to_apng, gif_to_mp4, images_to_gif, video_to_gif
+        if action == "images_to_gif":
+            try:
+                outputs.append(str(images_to_gif(files)))
+            except Exception as error:
+                errors.append(str(error))
+            return outputs, errors
+        for filename in files:
+            try:
+                if not Path(filename).is_file():
+                    raise ValueError("ไม่พบไฟล์")
+                if action in ("video_to_gif", "mp4_to_gif", "mov_to_gif", "webm_to_gif", "avi_to_gif"):
+                    out = video_to_gif(filename)
+                elif action == "gif_to_mp4":
+                    out = gif_to_mp4(filename)
+                elif action == "gif_to_apng":
+                    out = gif_to_apng(filename)
+                elif action == "apng_to_gif":
+                    out = apng_to_gif(filename)
+                else:
+                    raise ValueError(f"ไม่รู้จักคำสั่งแปลง GIF: {action}")
+                outputs.append(str(out))
+            except Exception as error:
+                errors.append(f"{os.path.basename(filename)}: {error}")
+        return outputs, errors
+
+    return [], [f"ไม่รู้จักโมดูลแปลงไฟล์: {module}"]
 
 
 def auto_convert_files(files: list):

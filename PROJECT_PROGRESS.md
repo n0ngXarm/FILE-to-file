@@ -155,6 +155,19 @@ User reported that Smart Auto offered targets which could not actually be conver
 - User-facing report, combined matrix results, complete patch and test log saved in the chat outputs as `FILE-to-file-auto-menu-report.md` and linked files.
 - Physical desktop clicks remain unverified; controlled selection responses were used. No dependencies installed, no menu/config relocation, no Git commit/push. GitHub publication is still pending.
 
+## 2026-12-28 — CI repair and Windows desktop installer suite
+
+### Changes
+- `scripts/run_action.sh` and `tests/test_cli_workflow.py`: support `FILE_TO_FILE_PYTHON` override and project `.venv/bin/python` fallback so CI runners using `setup-python` (and local `.venv` setups) invoke the active interpreter containing Pillow instead of failing on bare `/usr/bin/python3`.
+- `core/auto_convert.py`: added magic-byte + `mimetypes` fallback in `detect_file_type()` when POSIX `file` is unavailable (Windows), plus `get_ready_options_for_files()` and in-process `execute_conversion()` so frozen Windows builds convert without spawning `sys.executable -m`.
+- `app.py` and `core/windows_gui.py`: added cross-platform Tkinter desktop GUI with live smart target filtering, backend availability summary, background conversion worker, progress bar, open-output-folder action, `--smoke-test`, `--verify-install`, and `WINDOWS_APP_DIAGNOSTICS` capture.
+- `assets/logo.png`, `assets/app.ico`, `packaging/`, `scripts/build_windows.py`, `scripts/verify_windows_install.py`, `.github/workflows/windows-installer.yml`, `docs/WINDOWS_INSTALLER.md`, `docs/WINDOWS_VALIDATION.md`, `AGENTS.md`, `.agents/skills/file-to-file-maintenance/SKILL.md`: added per-user Windows Inno Setup packaging (Start Menu + Send To shortcuts, Tcl 9 runtime hook, corresponding source archive, Defender scan, SHA-256 checksums) matching the suite standard.
+- `tests/test_windows_desktop.py`: added cross-platform MIME magic fallback, in-process conversion, and readiness tests.
+
+### Validation
+- `.venv/bin/python -m unittest discover -s tests -v`: 87 tests OK (exit 0).
+- Windows installer workflow and installed binary verification pending GitHub Actions run after push; real Windows desktop acceptance remains separate from CI.
+
 ## 2026-11-26 — GitHub publication authorized
 
 - User explicitly requested committing and pushing the completed FILE-to-file changes to GitHub, including the PDF/JPG fixes, converter regressions, approved additional formats and Smart Auto readiness filtering.
