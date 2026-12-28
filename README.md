@@ -16,6 +16,13 @@
   <a href="https://buymeacoffee.com/n0ngXarm"><img src="https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/n0ngXarm/FILE-to-file/releases/download/v1.2.0/FILE-to-file-1.2.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download-Windows%201.2.0%20Setup.exe-107973?style=for-the-badge" alt="Download Windows Setup.exe"></a>
+  <a href="https://github.com/n0ngXarm/FILE-to-file/releases/latest"><img src="https://img.shields.io/badge/Releases-Latest%20v1.2.0-205b97?style=for-the-badge" alt="Latest Release"></a>
+</p>
+
+<p align="center"><b>ใช้ฟรี 100% ออฟไลน์</b> · Windows มี Setup.exe พร้อม runtime + เมนู Send To · Linux ติดตั้งผ่าน <code>./install.sh</code></p>
+
 ---
 
 [ภาษาไทย](#ภาษาไทย) | [English](#english)
@@ -204,11 +211,13 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Windows 10/11 x64
 
-FILE-to-file มีหน้าต่าง Desktop GUI (`app.py`) และตัวติดตั้ง Inno Setup แบบ per-user (`FILE-to-file-1.2.0-windows-x64-setup.exe`) สร้างผ่าน Windows CI พร้อมทางลัด Start Menu และ **Send To** (คลิกขวาไฟล์ → Send to → FILE-to-file) โดยไม่ต้องติดตั้ง Python เพิ่ม
+[ดาวน์โหลด FILE-to-file 1.2.0 Setup.exe](https://github.com/n0ngXarm/FILE-to-file/releases/download/v1.2.0/FILE-to-file-1.2.0-windows-x64-setup.exe) · [ผลและไฟล์ตรวจสอบ (SHA-256)](https://github.com/n0ngXarm/FILE-to-file/releases/tag/v1.2.0)
+
+FILE-to-file มีหน้าต่าง Desktop GUI (`app.py`) และตัวติดตั้ง Inno Setup แบบ per-user (`FILE-to-file-1.2.0-windows-x64-setup.exe`) สร้างและทดสอบผ่าน Windows CI พร้อมทางลัด Start Menu และ **Send To** (คลิกขวาไฟล์ → Send to → FILE-to-file) โดยไม่ต้องติดตั้ง Python เพิ่ม
 
 ชุดติดตั้งรวม Python, Tk และ Pillow ไว้แล้ว (แปลงรูปภาพและรวมภาพเป็น PDF ได้ทันที) และตรวจจับเครื่องมือเสริมบน `PATH` อัตโนมัติ (FFmpeg สำหรับวิดีโอ/เสียง/GIF, LibreOffice สำหรับ Office, Poppler สำหรับ PDF เป็นรูปภาพ) อ่านรายละเอียดและข้อจำกัดใน [docs/WINDOWS_INSTALLER.md](docs/WINDOWS_INSTALLER.md)
 
-ไฟล์ยัง **ไม่มีลายเซ็นดิจิทัล** จึงอาจมี SmartScreen เตือน โปรแกรมไม่เพิ่ม firewall exceptions, antivirus exclusions, services หรือ startup tasks
+ไฟล์ยัง **ไม่มีลายเซ็นดิจิทัล** จึงอาจมี SmartScreen เตือน มี checksum และรายงานการสแกน Microsoft Defender ในหน้า release โปรแกรมไม่เพิ่ม firewall exceptions, antivirus exclusions, services หรือ startup tasks การทดสอบ CI ไม่ใช่การยืนยันบนเครื่อง Windows 10/11 ของผู้ใช้จริง
 
 ## Agent instructions
 
