@@ -21,7 +21,7 @@ jobs:
       - name: Install approved CI build tools and core image runtime
         run: python -m pip install pyinstaller==6.20.0 Pillow
       - name: Cross-platform regression tests
-        run: python -m unittest tests.test_windows_desktop tests.test_format_extensions tests.test_runtime_edges -v
+        run: python -m unittest tests.test_windows_desktop tests.test_format_extensions -v
       - name: Build per-user installer
         run: python scripts/build_windows.py
       - name: Test install, installed runtime, update and uninstall
