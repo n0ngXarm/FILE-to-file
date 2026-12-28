@@ -95,6 +95,35 @@ chmod +x "${SCRIPT_DIR}/scripts/run_action.sh"
 chmod +x "${SCRIPT_DIR}/install.sh"
 chmod +x "${SCRIPT_DIR}/uninstall.sh"
 
+# 6. Install Desktop Application launcher with custom icon
+APP_DIR="${HOME}/.local/share/applications"
+mkdir -p "${APP_DIR}"
+DESKTOP_PYTHON="$(command -v python3)"
+if [ -x "${SCRIPT_DIR}/.venv/bin/python" ]; then
+    DESKTOP_PYTHON="${SCRIPT_DIR}/.venv/bin/python"
+fi
+DESKTOP_ICON="applications-utilities"
+if [ -f "${SCRIPT_DIR}/assets/logo.png" ]; then
+    DESKTOP_ICON="${SCRIPT_DIR}/assets/logo.png"
+fi
+cat << EOF > "${APP_DIR}/file-to-file.desktop"
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=FILE-to-file
+GenericName=Offline File Converter
+Comment=แปลงไฟล์รูปภาพ PDF เอกสาร วิดีโอ เสียง และ GIF ออฟไลน์ 100%
+Exec=${DESKTOP_PYTHON} ${SCRIPT_DIR}/app.py %F
+Icon=${DESKTOP_ICON}
+Terminal=false
+Categories=Utility;Office;AudioVideo;
+StartupNotify=true
+Keywords=convert;file;pdf;image;video;audio;แปลงไฟล์;
+EOF
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "${APP_DIR}" 2>/dev/null || true
+fi
+
 echo "=========================================================="
 echo "ติดตั้งสำเร็จเรียบร้อยแล้ว"
 echo "คำสั่งถูกติดตั้งไว้ที่: ${NAUTILUS_SCRIPTS_DIR}/FILE-to-file"
